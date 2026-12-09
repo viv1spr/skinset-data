@@ -1,0 +1,41 @@
+name: Fast prices (every 5 min)
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: prices-fast
+  cancel-in-progress: false
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Fresh skin lists from the site
+        run: |
+          for f in skins-base skins-extra; do curl -sf "https://skin-set.com/data/$f.json" -o /tmp/$f.json && python3 -c "import json;json.load(open('/tmp/$f.json'))" && cp /tmp/$f.json data/$f.json || true; done
+      - run: node admin/fetch-prices.js
+      - name: Publish to "prices" branch
+        run: |
+          mkdir -p /tmp/out && cp data/prices.json data/prices-meta.json data/prices-all.json /tmp/out/
+          # лента сетов: снимок Firestore раз в 10 минут, в остальные запуски переносим прошлый снимок
+          FB="https://firestore.googleapis.com/v1/projects/skinset-e5ac2/databases/(default)/documents/sets"
+          RAW="https://raw.githubusercontent.com/${{ github.repository }}/prices"
+          M=$(date -u +%M)
+          for o in createdAt likes; do
+            ok=0
+            if [ $((10#$M % 10)) -lt 5 ]; then
+              curl -sf "$FB?pageSize=40&orderBy=$o%20desc&key=AIzaSyBCA4TCgmc4PD_lOarkvOHtf1f27_mSr6E" -o /tmp/out/feed-$o.json && grep -q documents /tmp/out/feed-$o.json && ok=1
+            fi
+            [ $ok = 1 ] || curl -sf "$RAW/feed-$o.json" -o /tmp/out/feed-$o.json || rm -f /tmp/out/feed-$o.json
+          done
+          cd /tmp/out && git init -q && git checkout -q -b prices
+          git config user.name "price-bot" && git config user.email "bot@skin-set.com"
+          git add . && git commit -q -m "prices $(date -u +%FT%TZ)"
+          for i in 1 2 3; do git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" prices && break; sleep 15; done
