@@ -22,13 +22,15 @@ async function skinport(){const m=new Map();try{const r=await fetch("https://api
 const ALL=new Map();function addAll(n,v,src){if(!(v>0)||!n)return;n=n.replace(/^★ /,"").trim();const o=ALL.get(n);if(!o||(src==="ls"&&o[1]!=="ls")||(src===o[1]&&v<o[0]))ALL.set(n,[v,src])}
 const GEM={"Ruby":5,"Sapphire":6,"Emerald":6,"Black Pearl":3};
 const stripPhase=n=>n.replace(/\s*\((Phase \d)\)$/,"");
+/* выброс: MW дороже FN больше чем в 2 раза — почти всегда редкий лот или другая фаза Doppler (у Doppler-фаз площадки не различают фазу). Ограничиваем ценой FN. Остальные износы не трогаем: WW/BS дороже FT бывает по-настоящему из-за малого предложения */
+function fixWear(w){if(w.FN>=20&&w.MW>w.FN*2)w.MW=w.FN;return w}
 (async()=>{
   const [L,S]=await Promise.all([lis(),skinport()]);const now=Date.now();const out={};
   for(const n of names){const gm=n.match(/\s*\((Ruby|Sapphire|Emerald|Black Pearl)\)$/);const base=gm?n.slice(0,gm.index):null;
     if(gm){/* камни: площадки не отличают их от обычного Doppler — оцениваем как множитель к цене обычной фазы (примерно по рынку) */const m=GEM[gm[1]];const a=L.get(base),b=S.get(base);if(!a&&!b)continue;
-      const rec={t:now,est:1};const w={};for(const k of["FN","MW","FT","WW","BS"]){const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+(v*m).toFixed(2)}if(!Object.keys(w).length)continue;rec.w=w;rec.ls=Math.min(...Object.values(w));out[n]=rec;continue}
+      const rec={t:now,est:1};const w={};for(const k of["FN","MW","FT","WW","BS"]){const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+(v*m).toFixed(2)}if(!Object.keys(w).length)continue;rec.w=fixWear(w);rec.ls=Math.min(...Object.values(w));out[n]=rec;continue}
     const a=L.get(n)||L.get(stripPhase(n)),b=S.get(n)||S.get(stripPhase(n));if(!a&&!b)continue;
-    const rec={t:now};if(a)rec.ls=+a.min.toFixed(2);if(b)rec.sp=+b.min.toFixed(2);const w={};for(const k of["FN","MW","FT","WW","BS"]){/* Lis-Skins в приоритете, Skinport только если на Lis нет этого износа */const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+v.toFixed(2)}if(Object.keys(w).length)rec.w=w;const st=ST.get(n)||ST.get(stripPhase(n));if(st&&isFinite(st.min)){rec.st=+st.min.toFixed(2);const sw={};for(const k of["FN","MW","FT","WW","BS"])if(st.w[k])sw[k]=+st.w[k].toFixed(2);if(Object.keys(sw).length)rec.stw=sw}out[n]=rec}
+    const rec={t:now};if(a)rec.ls=+a.min.toFixed(2);if(b)rec.sp=+b.min.toFixed(2);const w={};for(const k of["FN","MW","FT","WW","BS"]){/* Lis-Skins в приоритете, Skinport только если на Lis нет этого износа */const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+v.toFixed(2)}if(Object.keys(w).length)rec.w=fixWear(w);const st=ST.get(n)||ST.get(stripPhase(n));if(st&&isFinite(st.min)){rec.st=+st.min.toFixed(2);const sw={};for(const k of["FN","MW","FT","WW","BS"])if(st.w[k])sw[k]=+st.w[k].toFixed(2);if(Object.keys(sw).length)rec.stw=fixWear(sw)}out[n]=rec}
   fs.writeFileSync(path.join(root,"data/prices.json"),JSON.stringify(out));
   {const all={};for(const [n,[v]] of ALL)all[n]=+v.toFixed(2);fs.writeFileSync(path.join(root,"data/prices-all.json"),JSON.stringify(all));META.all=ALL.size}
   META.st=ST.size;META.finished=new Date().toISOString();META.names=names.length;META.priced=Object.keys(out).length;fs.writeFileSync(path.join(root,"data/prices-meta.json"),JSON.stringify(META,null,1));
