@@ -7,10 +7,11 @@ const base=JSON.parse(fs.readFileSync(path.join(root,"data/skins-base.json"),"ut
 let extra=[];try{extra=JSON.parse(fs.readFileSync(path.join(root,"data/skins-extra.json"),"utf8")).map(e=>e[1].replace("★ ","")+" | "+e[2])}catch(e){}
 const names=[...new Set([...base,...extra])];
 const META={started:new Date().toISOString()};const UA={"User-Agent":"Mozilla/5.0 (compatible; skin-set.com price bot)","Accept":"application/json"};
+const PH=n=>n.replace(/ \| (Gamma Doppler|Doppler) (Phase \d|Ruby|Sapphire|Emerald|Black Pearl)$/," | $1 ($2)");
 const WEAR={"Factory New":"FN","Minimal Wear":"MW","Field-Tested":"FT","Well-Worn":"WW","Battle-Scarred":"BS"};
-function parseName(raw){let n=(raw||"").replace("★ ","").trim();if(/StatTrak|Souvenir/.test(n))return null;let w=null;const m=n.match(/\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);if(m){w=WEAR[m[1]];n=n.slice(0,m.index)}return {n,w}}
+function parseName(raw){let n=(raw||"").replace("★ ","").trim();if(/StatTrak|Souvenir/.test(n))return null;let w=null;const m=n.match(/\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);if(m){w=WEAR[m[1]];n=n.slice(0,m.index)}return {n:PH(n),w}}
 // StatTrak: отдельная карта, только минимальная цена по всем качествам (для статьи «StatTrak или обычный»)
-const ST=new Map();function parseST(raw){let n=(raw||"").replace("★ ","").trim();if(!/^StatTrak™ /.test(n))return null;n=n.replace(/^StatTrak™ /,"");let w=null;const m=n.match(/\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);if(m){w=WEAR[m[1]];n=n.slice(0,m.index)}return {n,w}}
+const ST=new Map();function parseST(raw){let n=(raw||"").replace("★ ","").trim();if(!/^StatTrak™ /.test(n))return null;n=n.replace(/^StatTrak™ /,"");let w=null;const m=n.match(/\s*\((Factory New|Minimal Wear|Field-Tested|Well-Worn|Battle-Scarred)\)$/);if(m){w=WEAR[m[1]];n=n.slice(0,m.index)}return {n:PH(n),w}}
 function addST(n,w,v){if(!(v>0))return;const r=ST.get(n)||{min:Infinity,w:{}};r.min=Math.min(r.min,v);if(w)r.w[w]=Math.min(r.w[w]||Infinity,v);ST.set(n,r)}
 function add(map,n,w,v){if(!(v>0))return;const r=map.get(n)||{min:Infinity,w:{}};r.min=Math.min(r.min,v);if(w)r.w[w]=Math.min(r.w[w]||Infinity,v);map.set(n,r)}
 async function lis(){const m=new Map();for(const u of["https://lis-skins.com/market_export_json/csgo.json","https://lis-skins.ru/market_export_json/csgo.json"]){
@@ -27,7 +28,7 @@ function fixWear(w){if(w.FN>=20&&w.MW>w.FN*2)w.MW=w.FN;return w}
 (async()=>{
   const [L,S]=await Promise.all([lis(),skinport()]);const now=Date.now();const out={};
   for(const n of names){const gm=n.match(/\s*\((Ruby|Sapphire|Emerald|Black Pearl)\)$/);const base=gm?n.slice(0,gm.index):null;
-    if(gm){/* камни: площадки не отличают их от обычного Doppler — оцениваем как множитель к цене обычной фазы (примерно по рынку) */const m=GEM[gm[1]];const a=L.get(base),b=S.get(base);if(!a&&!b)continue;
+    if(gm){/* камни: площадки не отличают их от обычного Doppler — оцениваем как множитель к цене обычной фазы (примерно по рынку) */const m=GEM[gm[1]];const ra=L.get(n),rb=S.get(n);if(ra||rb){const rec={t:now};const w={};for(const k of["FN","MW","FT","WW","BS"]){const v=(ra&&ra.w[k])||(rb&&rb.w[k])||Infinity;if(isFinite(v))w[k]=+v.toFixed(2)}if(Object.keys(w).length){rec.w=w;if(ra)rec.ls=+ra.min.toFixed(2);if(rb)rec.sp=+rb.min.toFixed(2);out[n]=rec;continue}}const a=L.get(base),b=S.get(base);if(!a&&!b)continue;
       const rec={t:now,est:1};const w={};for(const k of["FN","MW","FT","WW","BS"]){const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+(v*m).toFixed(2)}if(!Object.keys(w).length)continue;rec.w=fixWear(w);rec.ls=Math.min(...Object.values(w));out[n]=rec;continue}
     const a=L.get(n)||L.get(stripPhase(n)),b=S.get(n)||S.get(stripPhase(n));if(!a&&!b)continue;
     const rec={t:now};if(a)rec.ls=+a.min.toFixed(2);if(b)rec.sp=+b.min.toFixed(2);const w={};for(const k of["FN","MW","FT","WW","BS"]){/* Lis-Skins в приоритете, Skinport только если на Lis нет этого износа */const v=(a&&a.w[k])||(b&&b.w[k])||Infinity;if(isFinite(v))w[k]=+v.toFixed(2)}if(Object.keys(w).length)rec.w=fixWear(w);const st=ST.get(n)||ST.get(stripPhase(n));if(st&&isFinite(st.min)){rec.st=+st.min.toFixed(2);const sw={};for(const k of["FN","MW","FT","WW","BS"])if(st.w[k])sw[k]=+st.w[k].toFixed(2);if(Object.keys(sw).length)rec.stw=fixWear(sw)}out[n]=rec}
